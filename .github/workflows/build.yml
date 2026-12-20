@@ -18,6 +18,11 @@ on:
         required: false
         default: true
         type: boolean
+      build_for_windows_arm:
+        description: 'Build Windows ARM64'
+        required: false
+        default: true
+        type: boolean
       build_for_linux:
         description: 'Build Linux'
         required: false
@@ -148,6 +153,55 @@ jobs:
         with:
           name: Nugget_Windows
           path: dist/Nugget_Windows.zip
+          if-no-files-found: error
+
+  build-windows-arm:
+    if: ${{ github.event.inputs.build_for_windows_arm == 'true' }}
+    runs-on: windows-11-arm
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Python (ARM64)
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -U pip setuptools wheel
+          pip install -r requirements.txt
+
+      # status_setter_windows.exe must be compiled natively per-arch: it is run
+      # as a standalone helper (not loaded as a Python extension) because its
+      # struct layout has to match Itanium/System V bitfield packing (how the
+      # real iOS SpringBoard struct is laid out), not MSVC's default ms-bitfields
+      # layout. MSYS2's CLANGARM64 environment ships a clang targeting
+      # aarch64-w64-mingw32 that still understands the GCC -mno-ms-bitfields
+      # flag, so it produces a native (non-emulated) ARM64 exe with the correct
+      # layout, matching the existing macOS/Linux/x64-Windows helper builds.
+      - name: Build native ARM64 status_setter.exe (MSYS2 CLANGARM64)
+        shell: cmd
+        run: |
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-clang-aarch64-toolchain"
+          C:\msys64\clangarm64\bin\clang++.exe -mno-ms-bitfields -malign-double -O2 src\cpp\status_setter.cpp -o status_setter_windows.exe
+        env:
+          MSYSTEM: CLANGARM64
+
+      - name: Build Windows ARM64
+        run: python compile.py
+
+      - name: Zip Nugget Windows ARM64
+        run: |
+          cd dist
+          Compress-Archive -Path Nugget -DestinationPath Nugget_Windows_arm64.zip -Force
+
+      - name: Upload ZIP Windows ARM64
+        uses: actions/upload-artifact@v6
+        with:
+          name: Nugget_Windows_arm64
+          path: dist/Nugget_Windows_arm64.zip
           if-no-files-found: error
 
   build-linux:
